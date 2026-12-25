@@ -20,6 +20,12 @@ let realtimeStarted = false;
 
 const $ = (id) => document.getElementById(id);
 function setStatus(text) { $('status').textContent = text; }
+function setLoginError(text) {
+  const box = $('login-error');
+  if (!box) return;
+  box.textContent = text || '';
+  box.hidden = !text;
+}
 
 /* ---------- UI helpers ---------- */
 
@@ -28,6 +34,8 @@ function show(sectionId) {
   $('app').hidden = sectionId !== 'app';
   // FIX 4: the Sign out button must be visible whenever the app is shown.
   $('signout').hidden = sectionId !== 'app';
+  const identity = $('signed-in-user');
+  if (identity) identity.hidden = sectionId !== 'app' || !me;
   if (sectionId === 'login') {
     const banner = $('key-mismatch');
     if (banner) banner.hidden = true;
@@ -145,7 +153,7 @@ async function checkPeerKey(peerId, jwk) {
   const number = await safetyNumber(mine, jwk);
   const reopen = () => { if (peer && peer.id === peerId) openConversation(peer); };
   if (pin.key !== current) {
-    showKeyBar(peerId, `Warning: this friend's key changed. Sending is blocked. New number: ${number}`,
+    showKeyBar(peerId, `Warning: this friend's security key changed (new browser, or someone interfering). Sending is blocked until you confirm this new number with them by call or in person:\n${number}`,
       'Trust new key', () => {
         if (!confirm('Only continue if your friend confirmed this number in person or by call.')) return;
         writePin(peerId, { key: current, verified: false });
@@ -153,8 +161,8 @@ async function checkPeerKey(peerId, jwk) {
       });
     throw new Error('friend key changed');
   }
-  showKeyBar(peerId, `${pin.verified ? 'Verified' : 'Not verified'}. Safety number: ${number}`,
-    pin.verified ? 'Unverify' : 'Mark verified', () => {
+  showKeyBar(peerId, (pin.verified ? 'Verified: you confirmed this is really your friend.' : 'Not verified yet: compare this number with your friend by call or in person. Press "It matches" only if both are the same.') + `\n${number}`,
+    pin.verified ? 'Undo' : 'It matches', () => {
       writePin(peerId, { key: current, verified: !pin.verified });
       reopen();
     });
@@ -203,26 +211,19 @@ function setOnlineDot(peerId, online) {
   refreshOnlineDots();
 }
 
-// Join a private, pair-only presence channel. The channel name is a SHA-256
-// hash of the sorted pair ids, so it reveals nothing beyond the membership.
-// Only the two participants join it; presence state is never stored anywhere.
+// Private presence channel for this pair. The database (presence.sql) lets only
+// the two user IDs in the channel name join it.
 async function setupPresence(p) {
+  if (p && dmChannel && dmPeerId === p.id) return; // already joined
   const epoch = ++dmEpoch;
-  teardownPresence();
+  const removed = teardownPresence();
   setTypingVisible(false);
   if (!me || !p || p.id === me.id) return;
-  let name;
-  try {
-    const pair = [me.id, p.id].sort().join('|');
-    const digest = await crypto.subtle.digest(
-      'SHA-256', new TextEncoder().encode('dm-presence-v1|' + pair));
-    name = 'dm:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-  } catch {
-    return; // hashing unavailable (needs a secure context) — feature simply stays off
-  }
-  // The conversation may have switched while hashing:
+  await removed;
+  const name = 'dm:' + [me.id, p.id].sort().join(':');
+  // The conversation may have switched while leaving the old channel:
   if (epoch !== dmEpoch || !peer || peer.id !== p.id) return;
-  const channel = sb.channel(name, { config: { presence: { key: me.id } } });
+  const channel = sb.channel(name, { config: { private: true, presence: { key: me.id } } });
   channel.on('presence', { event: 'sync' }, () => {
     if (dmChannel !== channel || !peer || peer.id !== p.id) return;
     const tracks = channel.presenceState()[p.id] || [];
@@ -231,7 +232,10 @@ async function setupPresence(p) {
   });
   dmChannel = channel;
   dmPeerId = p.id;
-  channel.subscribe();
+  channel.subscribe((status) => {
+    // announce myself at once, so the dot does not wait for typing
+    if (status === 'SUBSCRIBED' && dmChannel === channel) channel.track({ typing: false });
+  });
 }
 
 function teardownPresence() {
@@ -239,13 +243,15 @@ function teardownPresence() {
   typingTimer = null;
   iAmTyping = false;
   lastTypingSentAt = 0;
+  let removed;
   if (dmChannel) {
     const gone = dmPeerId;
-    sb.removeChannel(dmChannel);
+    removed = sb.removeChannel(dmChannel);
     dmChannel = null;
     dmPeerId = null;
     if (gone) { onlineIds.delete(gone); refreshOnlineDots(); }
   }
+  return removed;
 }
 
 // My side: broadcast that I am typing (rate-limited to one update / 2 s).
@@ -293,12 +299,14 @@ const savedPeople = () => JSON.parse(localStorage.getItem(savedName()) || '[]');
 async function onSignUp() {
   const name = $('login-email').value.trim().toLowerCase();
   const password = $('login-password').value;
-  if (!USERNAME_RE.test(name)) return setStatus('Username: 3-20 letters, numbers or _');
-  if (password.length < 10) return setStatus('Use a password of at least 10 characters.');
-  setStatus('Creating account...');
+  setLoginError('');
+  if (!USERNAME_RE.test(name)) return setLoginError('Username must be 3–20 characters and use only letters, numbers, or underscores.');
+  if (password.length < 10) return setLoginError('Use a password of at least 10 characters.');
+  setLoginError('Creating account...');
   const { data, error } = await sb.auth.signUp({ email: name + '@chat.local', password });
-  if (error) return setStatus('Sign-up failed: ' + error.message);
-  if (!data.session) return setStatus('Turn off "Confirm email" in Supabase, then try again.');
+  if (error) return setLoginError(error.message.includes('Database error')
+    ? 'Sign-up is closed or full. Ask the admin.' : 'Sign-up failed: ' + error.message);
+  if (!data.session) return setLoginError('Account created, but email confirmation is enabled. Turn off email confirmation in Supabase, then try again.');
   $('login-password').value = '';
   await startApp();
 }
@@ -341,7 +349,7 @@ function buildExtras() {
 
 async function onLogin(event) {
   event.preventDefault();
-  setStatus('Signing in...');
+  setLoginError('Signing in...');
   try {
     const email = $('login-email').value.trim().toLowerCase() + '@chat.local';
     const password = $('login-password').value;
@@ -350,7 +358,7 @@ async function onLogin(event) {
     $('login-password').value = '';
     await startApp();
   } catch (err) {
-    setStatus('Sign-in failed: ' + (err.message || 'unknown error'));
+    setLoginError('Sign-in failed: ' + (err.message || 'unknown error'));
   }
 }
 
@@ -375,7 +383,8 @@ async function startApp() {
   try {
     myKey = await getOrCreateKeyPair(me.id);
   } catch {
-    setStatus('This browser cannot use Web Crypto (needs HTTPS or localhost).');
+    show('login');
+    setLoginError('This browser cannot use Web Crypto. Open the site over HTTPS or localhost.');
     return;
   }
 
@@ -412,13 +421,18 @@ async function startApp() {
       // With the new RLS, profile insert requires membership.
       await sb.auth.signOut();
       show('login');
-      setStatus('Could not create your profile. The username may be invalid or taken.');
+      setLoginError('Could not create your profile. The username may be invalid or already taken.');
       return;
     }
   }
 
   show('app');
-  setStatus('Signed in as ' + me.email.split('@')[0]);
+  const identity = $('signed-in-user');
+  if (identity) {
+    identity.textContent = 'Signed in as ' + me.email.split('@')[0];
+    identity.hidden = false;
+  }
+  setStatus('');
   await loadContacts();
   startPolling();
 }
