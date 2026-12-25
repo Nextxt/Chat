@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'none';
+    script-src 'self';
+    style-src 'self';
+    connect-src 'self' https://iujvhkeloswxkcxptaow.supabase.co wss://iujvhkeloswxkcxptaow.supabase.co;
+    img-src 'self' data:;
+    base-uri 'none';
+    form-action 'none'">
+  <title>Private DM</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Private DM</h1>
+    <span id="status" role="status"></span>
+    <button id="signout" type="button" hidden>Sign out</button>
+  </header>
+
+  <section id="login" class="panel" hidden>
+    <h2>Sign in</h2>
+    <p class="muted">Accounts are created by the admin. There is no sign-up.</p>
+    <form id="login-form">
+      <label>Username
+        <input type="text" id="login-email" required autocomplete="username" autocapitalize="none">
+      </label>
+      <label>Password
+        <input type="password" id="login-password" required autocomplete="current-password">
+      </label>
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <section id="app" class="panel two-col" hidden>
+    <aside>
+      <h2>People</h2>
+      <ul id="contact-list"></ul>
+    </aside>
+    <main>
+      <div id="chat-with" class="muted"></div>
+      <div id="messages"></div>
+      <form id="send-form">
+        <input id="message-input" type="text" maxlength="4000"
+               autocomplete="off" placeholder="Message">
+        <button type="submit">Send</button>
+      </form>
+    </main>
+  </section>
+
+  <script src="vendor/supabase.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
