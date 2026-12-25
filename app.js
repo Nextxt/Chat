@@ -160,6 +160,130 @@ async function checkPeerKey(peerId, jwk) {
     });
 }
 
+/* ---------- typing indicator + online presence ---------- */
+
+const onlineIds = new Set();   // peer ids currently online (presence)
+let dmChannel = null;          // presence channel for the open conversation
+let dmPeerId = null;           // peer id that dmChannel belongs to
+let dmEpoch = 0;               // guards against fast conversation switching
+let typingTimer = null;        // auto-stop timer for MY typing state
+let lastTypingSentAt = 0;      // rate limit for MY typing updates
+let iAmTyping = false;
+
+function typingLine() {
+  let el = $('typing');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'typing';
+    el.textContent = '';
+    $('send-form').before(el); // sits directly above the chat box, where new messages arrive
+  }
+  return el;
+}
+
+function setTypingVisible(visible, name) {
+  const el = typingLine();
+  if (visible && peer) {
+    el.textContent = (name || peer.username || 'friend') + ' is typing\u2026';
+    el.hidden = false;
+  } else {
+    el.textContent = '';
+    el.hidden = true;
+  }
+}
+
+function refreshOnlineDots() {
+  $('contact-list').querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('online', onlineIds.has(b.dataset.userId));
+  });
+}
+
+function setOnlineDot(peerId, online) {
+  if (online) onlineIds.add(peerId); else onlineIds.delete(peerId);
+  refreshOnlineDots();
+}
+
+// Join a private, pair-only presence channel. The channel name is a SHA-256
+// hash of the sorted pair ids, so it reveals nothing beyond the membership.
+// Only the two participants join it; presence state is never stored anywhere.
+async function setupPresence(p) {
+  const epoch = ++dmEpoch;
+  teardownPresence();
+  setTypingVisible(false);
+  if (!me || !p || p.id === me.id) return;
+  let name;
+  try {
+    const pair = [me.id, p.id].sort().join('|');
+    const digest = await crypto.subtle.digest(
+      'SHA-256', new TextEncoder().encode('dm-presence-v1|' + pair));
+    name = 'dm:' + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return; // hashing unavailable (needs a secure context) — feature simply stays off
+  }
+  // The conversation may have switched while hashing:
+  if (epoch !== dmEpoch || !peer || peer.id !== p.id) return;
+  const channel = sb.channel(name, { config: { presence: { key: me.id } } });
+  channel.on('presence', { event: 'sync' }, () => {
+    if (dmChannel !== channel || !peer || peer.id !== p.id) return;
+    const tracks = channel.presenceState()[p.id] || [];
+    setOnlineDot(p.id, tracks.length > 0);
+    setTypingVisible(tracks.some((t) => t && t.typing === true), p.username || 'friend');
+  });
+  dmChannel = channel;
+  dmPeerId = p.id;
+  channel.subscribe();
+}
+
+function teardownPresence() {
+  clearTimeout(typingTimer);
+  typingTimer = null;
+  iAmTyping = false;
+  lastTypingSentAt = 0;
+  if (dmChannel) {
+    const gone = dmPeerId;
+    sb.removeChannel(dmChannel);
+    dmChannel = null;
+    dmPeerId = null;
+    if (gone) { onlineIds.delete(gone); refreshOnlineDots(); }
+  }
+}
+
+// My side: broadcast that I am typing (rate-limited to one update / 2 s).
+function onMessageInput() {
+  if (!dmChannel || !peer) return;
+  const hasText = $('message-input').value.trim().length > 0;
+  clearTimeout(typingTimer);
+  if (!hasText) {
+    if (iAmTyping) {
+      iAmTyping = false;
+      lastTypingSentAt = Date.now();
+      dmChannel.track({ typing: false });
+    }
+    return;
+  }
+  if (!iAmTyping || Date.now() - lastTypingSentAt >= 2000) {
+    iAmTyping = true;
+    lastTypingSentAt = Date.now();
+    dmChannel.track({ typing: true });
+  }
+  typingTimer = setTimeout(() => {
+    if (!iAmTyping || !dmChannel) return;
+    iAmTyping = false;
+    lastTypingSentAt = Date.now();
+    dmChannel.track({ typing: false });
+  }, 4000);
+}
+
+function stopTyping() {
+  clearTimeout(typingTimer);
+  typingTimer = null;
+  if (iAmTyping && dmChannel) {
+    iAmTyping = false;
+    lastTypingSentAt = Date.now();
+    dmChannel.track({ typing: false });
+  }
+}
+
 /* ---------- sign up + search ---------- */
 
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
@@ -321,6 +445,7 @@ async function loadContacts() {
     btn.type = 'button';
     btn.textContent = p.username || 'friend';
     btn.dataset.initial = (p.username || 'f').charAt(0).toUpperCase();
+    btn.dataset.userId = p.id; // used by the online dot
     btn.addEventListener('click', () => {
       list.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
@@ -330,6 +455,7 @@ async function loadContacts() {
     li.appendChild(btn);
     list.appendChild(li);
   }
+  refreshOnlineDots(); // re-apply dots after the list was rebuilt
 }
 
 function openConversation(p) {
@@ -340,6 +466,7 @@ function openConversation(p) {
   $('messages').replaceChildren();
   $('chat-with').textContent = p.username || 'friend';
   setSendEnabled(!keyMismatch); // account-level flag; re-apply after switching
+  setupPresence(p); // typing indicator + online dot for this conversation
   conversationKey(p.id).catch(() => {});
   loadMessages();
 }
@@ -436,6 +563,7 @@ async function onSend(event) {
     }
     if (peer.id === target.id) appendBubble(body, t, true);
     input.value = '';
+    stopTyping(); // my input is now empty — tell the peer I stopped
     setStatus('Sent.');
   } catch (err) {
     setStatus('Could not send: ' + (err.message || 'unknown error'));
@@ -476,6 +604,7 @@ function boot() {
   $('login-form').addEventListener('submit', onLogin);
   $('signout').addEventListener('click', onSignOut);
   $('send-form').addEventListener('submit', onSend);
+  $('message-input').addEventListener('input', onMessageInput);
   ensureMismatchBanner();
   buildExtras();
   startApp().catch(() => setStatus('Could not start. Check config.js and your connection.'));
