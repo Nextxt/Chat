@@ -24,8 +24,6 @@ function setStatus(text) { $('status').textContent = text; }
 /* ---------- UI helpers ---------- */
 
 function show(sectionId) {
-  if (sectionId === 'login') $('login-form').before($('status'));
-  else $('signout').before($('status'));
   $('login').hidden = sectionId !== 'login';
   $('app').hidden = sectionId !== 'app';
   // FIX 4: the Sign out button must be visible whenever the app is shown.
@@ -147,7 +145,7 @@ async function checkPeerKey(peerId, jwk) {
   const number = await safetyNumber(mine, jwk);
   const reopen = () => { if (peer && peer.id === peerId) openConversation(peer); };
   if (pin.key !== current) {
-    showKeyBar(peerId, `Warning: ${peer && peer.username}'s security key changed. This can happen with a new browser or device, or if someone is intercepting. Sending is blocked until you check this new number with them by call or in person:\n${number}`,
+    showKeyBar(peerId, `Warning: this friend's key changed. Sending is blocked. New number: ${number}`,
       'Trust new key', () => {
         if (!confirm('Only continue if your friend confirmed this number in person or by call.')) return;
         writePin(peerId, { key: current, verified: false });
@@ -155,12 +153,8 @@ async function checkPeerKey(peerId, jwk) {
       });
     throw new Error('friend key changed');
   }
-  const who = (peer && peer.username) || 'your friend';
-  showKeyBar(peerId, (pin.verified
-    ? `Verified: you confirmed this chat really is with ${who}.`
-    : `Not verified yet: make sure this is really ${who}. Call or meet them and compare the number below. Press "It matches" only if both screens show the same one.`)
-    + `\n${number}`,
-    pin.verified ? 'Undo' : 'It matches', () => {
+  showKeyBar(peerId, `${pin.verified ? 'Verified' : 'Not verified'}. Safety number: ${number}`,
+    pin.verified ? 'Unverify' : 'Mark verified', () => {
       writePin(peerId, { key: current, verified: !pin.verified });
       reopen();
     });
@@ -179,8 +173,7 @@ async function onSignUp() {
   if (password.length < 10) return setStatus('Use a password of at least 10 characters.');
   setStatus('Creating account...');
   const { data, error } = await sb.auth.signUp({ email: name + '@chat.local', password });
-  if (error) return setStatus(error.message.includes('Database error')
-    ? 'Sign-up is closed or full. Ask the admin.' : 'Sign-up failed: ' + error.message);
+  if (error) return setStatus('Sign-up failed: ' + error.message);
   if (!data.session) return setStatus('Turn off "Confirm email" in Supabase, then try again.');
   $('login-password').value = '';
   await startApp();
