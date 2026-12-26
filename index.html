@@ -9,11 +9,11 @@
     script-src 'self';
     style-src 'self';
     connect-src 'self' https://iujvhkeloswxkcxptaow.supabase.co wss://iujvhkeloswxkcxptaow.supabase.co;
-    img-src 'self' data:;
+    img-src 'self' data: blob:;
     base-uri 'none';
     form-action 'none'">
   <title>Private DM — Your space to talk</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=batch4">
 </head>
 <body>
   <div class="ambient ambient-one" aria-hidden="true"></div>
@@ -58,37 +58,213 @@
       <aside class="sidebar">
         <div class="sidebar-heading">
           <div><p class="eyebrow">YOUR SPACE</p><h2>Messages</h2></div>
+          <div class="sidebar-actions">
+            <button id="new-group-button" class="friends-button" type="button" aria-label="Create a group"><span>New group</span></button>
+            <button id="friends-button" class="friends-button" type="button" aria-label="Open friends">
+              <span>Friends</span><span id="friends-badge" class="friends-badge" hidden></span>
+            </button>
+          </div>
         </div>
         <div class="search-caption">FIND SOMEONE</div>
+        <div id="search-result" class="search-result" hidden></div>
         <ul id="contact-list" aria-label="Contacts"></ul>
         <div class="sidebar-bottom">
-          <span class="sidebar-version">PRIVATE DM <span>•</span> PERSONAL MESSAGING</span>
+          <button id="profile-button" class="friends-button" type="button">Change profile picture</button>
         </div>
       </aside>
 
       <section class="chat-panel" aria-label="Conversation">
         <div class="chat-topline">
           <div class="chat-person">
-            <div class="chat-avatar" aria-hidden="true"><span>✦</span></div>
-            <div class="chat-person-copy"><h2 id="chat-with"></h2><p class="chat-subtitle">Direct conversation</p></div>
+            <div class="chat-avatar" aria-hidden="true"><span id="chat-avatar-initial">✦</span><img id="chat-avatar-img" alt="" hidden></div>
+            <div class="chat-person-copy"><h2 id="chat-with"></h2><p id="chat-subtitle" class="chat-subtitle">Direct conversation</p></div>
+          </div>
+          <div class="chat-tools">
+            <button id="verify-button" class="tool-button" type="button" disabled aria-label="Verify safety code">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 5.5 6v5.2c0 4.2 2.7 7.4 6.5 9.3 3.8-1.9 6.5-5.1 6.5-9.3V6L12 3.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9.2 11.8 2 2 3.7-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Verify safety code</span><span id="verify-dot" class="verify-dot" aria-hidden="true"></span>
+            </button>
+            <div class="chat-menu-wrap">
+              <button id="chat-menu-button" class="icon-button" type="button" disabled aria-label="Conversation options" aria-expanded="false" aria-controls="chat-menu">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/></svg>
+              </button>
+              <div id="chat-menu" class="chat-menu" hidden role="menu">
+                <button id="friend-menu-button" class="chat-menu-item" type="button" role="menuitem" hidden>Add friend</button>
+                <button id="group-info-button" class="chat-menu-item" type="button" role="menuitem" hidden>Group info</button>
+                <button id="leave-group-button" class="chat-menu-item danger" type="button" role="menuitem" hidden>Leave group</button>
+                <button id="delete-chat-button" class="chat-menu-item danger" type="button" role="menuitem">Delete chat</button>
+              </div>
+            </div>
+            <button id="sound-toggle" class="icon-button" type="button" aria-label="Notification sound" aria-pressed="true" title="Notification sound on">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 10v4h3.5L12 18V6l-4.5 4H4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path class="sound-waves" d="M15 9.5a4 4 0 0 1 0 5M17.5 7a7.5 7.5 0 0 1 0 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path class="sound-slash" d="m4 4 16 16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </button>
           </div>
         </div>
         <div class="conversation-rule"></div>
-        <div id="key-bar" aria-live="polite"></div>
+        <div id="key-alert" class="key-alert" role="alert" hidden>
+          <span>Security key changed. Sending is blocked until you verify the new safety code.</span>
+          <button id="key-alert-button" type="button">Review</button>
+        </div>
         <div id="messages" aria-live="polite" aria-label="Messages"></div>
+        <div id="drag-overlay" class="drag-overlay" hidden>Drop image to attach it encrypted</div>
         <div class="composer-wrap">
           <div id="typing" hidden></div>
+          <div id="emoji-panel" class="emoji-panel" hidden aria-label="Emoji picker">
+            <input id="emoji-search" type="search" autocomplete="off" placeholder="Search emojis…" aria-label="Search emojis">
+            <div id="emoji-categories" class="emoji-categories" role="tablist" aria-label="Emoji categories"></div>
+            <div id="emoji-grid" class="emoji-grid" role="listbox" aria-label="Emojis"></div>
+            <p id="emoji-empty" class="emoji-empty" hidden>No emojis match your search.</p>
+          </div>
+          <div id="image-preview" class="image-preview" hidden>
+            <img id="image-preview-img" alt="Selected image preview">
+            <div class="image-preview-meta">
+              <strong>Image ready to send</strong>
+              <span id="image-preview-details"></span>
+            </div>
+            <button id="image-preview-remove" class="secondary-button" type="button">Remove</button>
+          </div>
           <form id="send-form">
+            <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            <button id="attach-button" class="composer-button" type="button" aria-label="Attach an encrypted image" title="Attach image">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m20.5 11.8-8.2 8.2a5.2 5.2 0 0 1-7.4-7.4l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.3 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button id="emoji-button" class="composer-button" type="button" aria-label="Open emoji picker" aria-expanded="false" aria-controls="emoji-panel">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.7"/><path d="M8.5 14.2a4.8 4.8 0 0 0 7 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="9" cy="9.5" r="1" fill="currentColor"/><circle cx="15" cy="9.5" r="1" fill="currentColor"/></svg>
+            </button>
             <input id="message-input" type="text" maxlength="4000" autocomplete="off" placeholder="Write a message…" aria-label="Write a message">
-            <button class="send-button" type="submit" aria-label="Send message"><span>Send</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12 20 4l-5.5 16-3.1-6.9L4 12Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m11.4 13.1 4.1-4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+            <button id="send-button" class="send-button" type="submit" aria-label="Send message"><span>Send</span><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12 20 4l-5.5 16-3.1-6.9L4 12Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m11.4 13.1 4.1-4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
           </form>
         </div>
       </section>
     </section>
   </main>
 
+  <dialog id="image-lightbox" class="image-lightbox" aria-label="Image preview">
+    <button id="image-lightbox-close" class="icon-button image-lightbox-close" type="button" aria-label="Close image preview">×</button>
+    <img id="image-lightbox-img" alt="Decrypted image">
+  </dialog>
+
+  <dialog id="profile-dialog" class="verify-dialog" aria-labelledby="profile-title">
+    <div class="verify-card">
+      <div class="verify-heading">
+        <div><p class="eyebrow">YOUR PROFILE</p><h2 id="profile-title">Profile picture</h2></div>
+        <button id="profile-close" class="icon-button" type="button" aria-label="Close profile">×</button>
+      </div>
+      <div class="profile-preview-wrap">
+        <span id="profile-preview" class="profile-preview">?</span>
+      </div>
+      <p class="verify-description">Visible to signed-in users. It is re-encoded on your device first, removing photo metadata. Without a picture, your username initial is shown.</p>
+      <label class="group-field">Choose a picture
+        <input id="profile-avatar-input" type="file" accept="image/png,image/jpeg,image/webp">
+      </label>
+      <p id="profile-error" class="login-error" role="alert" hidden></p>
+      <div class="verify-actions">
+        <button id="profile-save" class="primary-button verify-action" type="button" disabled>Save picture</button>
+        <button id="profile-remove" class="secondary-button" type="button">Remove picture</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="create-group-dialog" class="verify-dialog" aria-labelledby="create-group-title">
+    <div class="verify-card">
+      <div class="verify-heading">
+        <div><p class="eyebrow">ENCRYPTED GROUP</p><h2 id="create-group-title">New group</h2></div>
+        <button id="create-group-close" class="icon-button" type="button" aria-label="Close create group">×</button>
+      </div>
+      <label class="group-field">Group name
+        <input id="create-group-name" type="text" maxlength="80" placeholder="Group name">
+      </label>
+      <label class="group-field">Group picture (optional, encrypted)
+        <input id="create-group-avatar" type="file" accept="image/png,image/jpeg,image/webp">
+      </label>
+      <p class="verify-description">Choose up to 9 accepted friends. The group name, picture, and messages are end-to-end encrypted.</p>
+      <div id="create-group-friends" class="group-friend-list"></div>
+      <p id="create-group-error" class="login-error" role="alert" hidden></p>
+      <div class="verify-actions">
+        <button id="create-group-confirm" class="primary-button verify-action" type="button">Create group</button>
+        <button id="create-group-cancel" class="secondary-button" type="button">Cancel</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="group-info-dialog" class="verify-dialog" aria-labelledby="group-info-title">
+    <div class="verify-card">
+      <div class="verify-heading">
+        <div><p class="eyebrow">GROUP</p><h2 id="group-info-title">Group info</h2></div>
+        <button id="group-info-close" class="icon-button" type="button" aria-label="Close group info">×</button>
+      </div>
+      <div id="group-info-admin" hidden>
+        <label class="group-field">Group name
+          <input id="group-info-name" type="text" maxlength="80">
+        </label>
+        <label class="group-field">New group picture (optional)
+          <input id="group-info-avatar" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <button id="group-info-save" class="secondary-button" type="button">Save name / picture</button>
+      </div>
+      <h3 class="group-members-heading">Members</h3>
+      <div id="group-members-list" class="group-members-list"></div>
+      <div id="group-add-wrap" hidden>
+        <label class="group-field">Add a friend
+          <select id="group-add-select"></select>
+        </label>
+        <button id="group-add-button" class="secondary-button" type="button">Add member</button>
+      </div>
+      <p id="group-info-error" class="login-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog id="verify-dialog" class="verify-dialog" aria-labelledby="verify-title">
+    <div class="verify-card">
+      <div class="verify-heading">
+        <div>
+          <p class="eyebrow">ENCRYPTION</p>
+          <h2 id="verify-title">Verify safety code</h2>
+        </div>
+        <button id="verify-close" class="icon-button" type="button" aria-label="Close verification">×</button>
+      </div>
+      <p id="verify-status" class="verify-status"></p>
+      <p id="verify-description" class="verify-description"></p>
+      <code id="verify-number" class="verify-number"></code>
+      <div class="verify-actions">
+        <button id="verify-action" class="primary-button verify-action" type="button"></button>
+        <button id="verify-cancel" class="secondary-button" type="button">Close</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="friends-dialog" class="verify-dialog friends-dialog" aria-labelledby="friends-title">
+    <div class="verify-card">
+      <div class="verify-heading">
+        <div>
+          <p class="eyebrow">PEOPLE</p>
+          <h2 id="friends-title">Friends</h2>
+        </div>
+        <button id="friends-close" class="icon-button" type="button" aria-label="Close friends">×</button>
+      </div>
+      <p id="friends-status" class="friends-status" role="status" aria-live="polite"></p>
+      <div id="friends-sections" class="friends-sections"></div>
+    </div>
+  </dialog>
+
+  <dialog id="delete-chat-dialog" class="verify-dialog" aria-labelledby="delete-chat-title">
+    <div class="verify-card">
+      <div class="verify-heading">
+        <div>
+          <p class="eyebrow">CONVERSATION</p>
+          <h2 id="delete-chat-title">Delete chat?</h2>
+        </div>
+        <button id="delete-chat-close" class="icon-button" type="button" aria-label="Close delete chat">×</button>
+      </div>
+      <p id="delete-chat-description" class="verify-description"></p>
+      <div class="verify-actions delete-chat-actions">
+        <button id="delete-chat-confirm" class="primary-button verify-action danger-button" type="button">Delete chat</button>
+        <button id="delete-chat-cancel" class="secondary-button" type="button">Cancel</button>
+      </div>
+    </div>
+  </dialog>
 
   <script src="vendor/supabase.js"></script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=batch4"></script>
 </body>
 </html>
